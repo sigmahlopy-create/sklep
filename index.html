@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Panel Administratora Sklepu</title>
+    <script src="https://cloudflare.com"></script>
+    <script src="https://cloudflare.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; box-sizing: border-box; }
+        .admin-container { max-width: 750px; margin: 0 auto; background: #1e293b; padding: 25px; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+        h2 { border-bottom: 2px solid #334155; padding-bottom: 10px; color: #38bdf8; text-transform: uppercase; margin-top: 25px; font-size: 20px; }
+        h2:first-of-type { margin-top: 0; }
+        .form-group { margin-bottom: 15px; display: flex; flex-direction: column; gap: 5px; }
+        label { font-weight: bold; font-size: 14px; color: #94a3b8; }
+        input { background: #0f172a; border: 1px solid #475569; color: white; padding: 10px; border-radius: 8px; font-size: 15px; }
+        .grid-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+        .btn { background: #0284c7; color: white; border: none; padding: 12px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; transition: 0.2s; }
+        .btn:hover { background: #0369a1; }
+        .btn-success { background: #22c55e; }
+        .btn-success:hover { background: #16a34a; }
+        .btn-danger { background: #ef4444; width: auto; padding: 6px 12px; margin: 0; }
+        .btn-danger:hover { background: #b91c1c; }
+        .list-box { background: #0f172a; border-radius: 8px; padding: 10px; margin-top: 15px; max-height: 250px; overflow-y: auto; }
+        .row-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #1e293b; }
+        #qr-hidden-renderer { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="admin-container">
+        <h2>⚙️ PANEL ZARZĄDZANIA SKLEPEM</h2>
+        <div class="form-group">
+            <label>Nazwa Sklepu na Paragonie:</label>
+            <input type="text" id="cfg-nazwa" value="SKLEP SUPER SMYK">
+            <button class="btn" style="margin-top:5px;" onclick="zapiszNazwe()">💾 Zapisz Nazwę Sklepu</button>
+        </div>
+
+        <h2>💳 BANK: TWÓRZ KARTY DLA KLIENTÓW</h2>
+        <div class="grid-3">
+            <div class="form-group">
+                <label>Właściciel karty (np. Imię dziecka):</label>
+                <input type="text" id="card-user" placeholder="Karta Filipa">
+            </div>
+            <div class="form-group">
+                <label>PIN (4 cyfry):</label>
+                <input type="text" id="card-pin" maxlength="4" placeholder="1234">
+            </div>
+            <div class="form-group" style="justify-content: flex-end;">
+                <button class="btn btn-success" style="width:100%; height:42px;" onclick="dodajKarte()">✨ Stwórz i Pobierz PDF</button>
+            </div>
+        </div>
+        <div class="list-box" id="lista-kart"></div>
+
+        <h2>🍎 DODAJ NOWY PRODUKT</h2>
+        <div class="grid-3" style="grid-template-columns: 2fr 1fr auto;">
+            <div class="form-group">
+                <label>Nazwa z Emoji:</label>
+                <input type="text" id="prod-nazwa" placeholder="Lizak 🍭">
+            </div>
+            <div class="form-group">
+                <label>Cena (PLN):</label>
+                <input type="number" id="prod-cena" step="0.01" placeholder="2.50">
+            </div>
+            <div class="form-group" style="justify-content: flex-end;">
+                <button class="btn btn-success" style="height:42px;" onclick="dodajProdukt()">➕ Dodaj</button>
+            </div>
+        </div>
+        <div class="list-box" id="lista-towarow"></div>
+    </div>
+
+    <div id="qr-hidden-renderer"></div>
+
+    <script>
+        const domyslneProdukty = [
+            { nazwa: 'Bułka 🥖', cena: 0.99 },
+            { nazwa: 'Chleb 🍞', cena: 4.50 },
+            { nazwa: 'Mleko 🥛', cena: 3.49 }
+        ];
+
+        function init() {
+            if (!localStorage.getItem('sklep_produkty')) localStorage.setItem('sklep_produkty', JSON.stringify(domyslneProdukty));
+            if (!localStorage.getItem('sklep_karty')) localStorage.setItem('sklep_karty', JSON.stringify([{wlasciciel: "Karta Główna", pin: "1234"}]));
+            wczytajDane();
+        }
+
+        function wczytajDane() {
+            document.getElementById('cfg-nazwa').value = localStorage.getItem('sklep_nazwa') || 'SKLEP SUPER SMYK';
+            
+            let karty = JSON.parse(localStorage.getItem('sklep_karty')) || [];
+            let htmlKarty = '';
+            karty.forEach((k, index) => {
+                htmlKarty += `<div class="row-item">
+                    <span>👤 <b>${k.wlasciciel}</b> | PIN: <code style="color:#38bdf8">${k.pin}</code></span>
+                    <div style="display:flex; gap:5px;">
+                        <button class="btn" style="padding:4px 10px; background:#6366f1" onclick="generujPdfKarty('${k.wlasciciel}', '${k.pin}')">Pobierz PDF 📄</button>
+                        <button class="btn btn-danger" onclick="usunKarte(${index})">Usuń</button>
+                    </div>
+                </div>`;
+            });
+            document.getElementById('lista-kart').innerHTML = htmlKarty || '<p style="color:#6b7280; margin:0;">Brak zarejestrowanych kart</p>';
+
+            let towary = JSON.parse(localStorage.getItem('sklep_produkty')) || [];
+            let htmlTowary = '';
+            towary.forEach((p, index) => {
+                htmlTowary += `<div class="row-item">
+                    <span>${p.nazwa} - <b>${p.cena.toFixed(2)} zł</b></span>
+                    <button class="btn btn-danger" onclick="usunProdukt(${index})">Usuń</button>
+                </div>`;
+            });
+            document.getElementById('lista-towarow').innerHTML = htmlTowary || '<p style="color:#6b7280; margin:0;">Brak towarów</p>';
+        }
+
+        function zapiszNazwe() {
+            localStorage.setItem('sklep_nazwa', document.getElementById('cfg-nazwa').value);
+            alert("Nazwa sklepu została zaktualizowana!");
+        }
+
+        function dodajKarte() {
+            let wlasciciel = document.getElementById('card-user').value.trim();
+            let pin = document.getElementById('card-pin').value.trim();
+            if(!wlasciciel || pin.length !== 4 || isNaN(pin)) { alert("Wpisz imię i poprawny 4-cyfrowy kod PIN!"); return; }
+
+            let karty = JSON.parse(localStorage.getItem('sklep_karty')) || [];
+            karty.push({ wlasciciel: wlasciciel, pin: pin });
+            localStorage.setItem('sklep_karty', JSON.stringify(karty));
+            
+            document.getElementById('card-user').value = '';
+            document.getElementById('card-pin').value = '';
+            wczytajDane();
+            generujPdfKarty(wlasciciel, pin);
+        }
+
+        function usunKarte(index) {
+            let karty = JSON.parse(localStorage.getItem('sklep_karty'));
+            karty.splice(index, 1);
+            localStorage.setItem('sklep_karty', JSON.stringify(karty));
+            wczytajDane();
+        }
+
+        function generujPdfKarty(nazwa, pin) {
+            const { jsPDF } = window.jspdf;
+            document.getElementById('qr-hidden-renderer').innerHTML = '';
+            
+            new QRCode(document.getElementById('qr-hidden-renderer'), {
+                text: "PIN:" + pin,
+                width: 120,
+                height: 120,
+                correctLevel: QRCode.CorrectLevel.H
+            });
+
+            setTimeout(() => {
+                let qrImg = document.querySelector('#qr-hidden-renderer img');
+                if(!qrImg) return;
+                let qrBase64 = qrImg.src;
+
+                let doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [85, 55] });
+                
+                doc.setFillColor(15, 23, 42);
+                doc.rect(0, 0, 85, 55, 'F');
+                
+                doc.setDrawColor(59, 130, 246);
+                doc.setLineWidth(1);
+                doc.line(0, 12, 85, 12);
+
+                doc.setTextColor(56, 189, 248);
+                doc.setFont("Helvetica", "bold");
+                doc.setFontSize(10);
+                doc.text("KARTA PLATNICZA", 5, 8);
+                
+                doc.setTextColor(255, 255, 255);
+                doc.setFontSize(11);
+                doc.text(nazwa.toUpperCase(), 5, 24);
+                
+                doc.setFont("Helvetica", "normal");
+                doc.setFontSize(8);
+                doc.setTextColor(148, 163, 184);
+                doc.text("TWÓJ PIN: " + pin, 5, 30);
+                doc.text("ZBLIŻ KOD QR DO EKRANU", 5, 50);
+
+                doc.addImage(qrBase64, 'PNG', 53, 18, 27, 27);
+                doc.save(`Karta_${nazwa.replace(/\s+/g, '_')}.pdf`);
+            }, 300);
+        }
+
+        function dodajProdukt() {
+            let nazwa = document.getElementById('prod-nazwa').value.trim();
+            let cena = parseFloat(document.getElementById('prod-cena').value);
+            if(!nazwa || isNaN(cena)) { alert("Wpisz poprawną nazwę i cenę!"); return; }
+            let towary = JSON.parse(localStorage.getItem('sklep_produkty')) || [];
+            towary.push({ nazwa: nazwa, cena: cena });
+            localStorage.setItem('sklep_produkty', JSON.stringify(towary));
+            document.getElementById('prod-nazwa').value = '';
+            document.getElementById('prod-cena').value = '';
+            wczytajDane();
+        }
+
+        function usunProdukt(index) {
+            let towary = JSON.parse(localStorage.getItem('sklep_produkty'));
+            towary.splice(index, 1);
+            localStorage.setItem('sklep_produkty', JSON.stringify(towary));
+            wczytajDane();
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Ekran Klienta i Skaner QR</title>
+    <script src="https://unpkg.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #090d16; color: #ffffff; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 90vh; }
+        .display-client { width: 100%; max-width: 400px; background: #111827; border: 3px solid #3b82f6; border-radius: 24px; padding: 25px; box-shadow: 0 20px 40px rgba(0,0,0,0.5); text-align: center; }
+        .welcome { color: #60a5fa; font-size: 18px; font-weight: bold; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 2px; }
+        .list { background: #1f2937; min-height: 130px; border-radius: 16px; padding: 15px; text-align: left; max-height: 180px; overflow-y: auto; }
+        .row { display: flex; justify-content: space-between; font-size: 16px; margin-bottom: 10px; border-bottom: 1px dashed #374151; padding-bottom: 5px; }
+        .price-big { font-size: 40px; margin: 15px 0; font-weight: 900; color: #10b981; }
+        .terminal { background: #1e293b; border: 2px dashed #475569; border-radius: 12px; padding: 15px; }
+        #reader { width: 100%; background: #000; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+        .status-msg { font-size: 18px; color: #f59e0b; font-weight: bold; margin-top: 15px; min-height: 25px; }
+
+        #strefa-paragonu { display: none; }
+        @media print {
+            body * { visibility: hidden; }
+            #strefa-paragonu, #strefa-paragonu * { visibility: visible; }
+            #strefa-paragonu { position: absolute; left: 0; top: 0; width: 100%; display: block; color: black; font-family: monospace; }
+            .receipt-row { display: flex; justify-content: space-between; width: 250px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="display-client">
+        <div class="welcome" id="naglowek">WITAMY W SKLEPIE</div>
+        <div class="list" id="klient-lista"><p style="color: #6b7280; text-align: center; margin-top: 50px;">Koszyk jest pusty</p></div>
+        <div class="price-big"><span id="klient-suma">0.00</span> PLN</div>
+        
+        <div class="terminal" id="terminal-box" style="display:none;">
+            <div style="font-weight: bold; font-size: 13px; color: #38bdf8;">💳 ZBLIŻ KOD QR KARTY DO KAMERKI</div>
+            <div id="reader"></div>
+        </div>
+        <div class="status-msg" id="status-tekst"></div>
+    </div>
+
+    <div id="strefa-paragonu">
+        <div style="width: 250px; text-align: center;">
+            *** PARAGON DO ZABAWY ***<br>
+            <span id="paragon-nazwa-sklepu">SKLEP</span><br>
+            ------------------------<br>
+            <div id="paragon-produkty" style="text-align: left;"></div>
+            ------------------------<br>
+            <div class="receipt-row" style="font-weight: bold;"><span>RAZEM:</span><span id="paragon-suma">0.00</span></div>
+            ------------------------<br>
+            DZIĘKUJEMY ZA ZAKUPY!
+        </div>
+    </div>
+
+    <script>
+        const kanal = new BroadcastChannel('sklep_kanal');
+        let aktualnaSuma = 0; let aktualnyKoszyk = []; let skanerObj = null;
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function pyp(f, d) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.frequency.value = f; gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            osc.start(); osc.stop(audioCtx.currentTime + d);
+        }
+
+        kanal.onmessage = function(event) {
+            const m = event.data;
+            if (m.typ === 'KOSZYK') {
+                document.getElementById('status-tekst').innerText = '';
+                aktualnyKoszyk = m.dane;
+                aktualnaSuma = parseFloat(m.razem);
+                
+                if(m.dane.length === 0) {
+                    document.getElementById('klient-lista').innerHTML = '<p style="color: #6b7280; text-align: center; margin-top: 50px;">Koszyk jest pusty</p>';
+                    document.getElementById('klient-suma').innerText = '0.00';
+                    document.getElementById('terminal-box').style.display = 'none';
+                    wylaczSkaner(); return;
+                }
+
+                let html = '';
+                m.dane.forEach(i => {
+                    html += `<div class="row"><span>${i.nazwa} (x${i.ilosc})</span><span>${(i.cena * i.ilosc).toFixed(2)} zł</span></div>`;
+                });
+                document.getElementById('klient-lista').innerHTML = html;
+                document.getElementById('klient-suma').innerText = m.razem;
+                
+                if(aktualnaSuma > 0 && !skanerObj) {
+                    document.getElementById('terminal-box').style.display = 'block';
+                    wlaczySkaner();
+                }
+            }
+        };
+
+        function wlaczySkaner() {
+            skanerObj = new Html5Qrcode("reader");
+            skanerObj.start(
+                { facingMode: "user" },
+                { fps: 10, qrbox: { width: 220, height: 220 } },
+                (tekstKodu) => {
+                    if (tekstKodu.startsWith("PIN:") && aktualnaSuma > 0) {
+                        let odczytanyPin = tekstKodu.split(":")[1];
+                        let zarejestrowaneKarty = JSON.parse(localStorage.getItem('sklep_karty')) || [];
+                        let kartaIstnieje = zarejestrowaneKarty.some(k => k.pin === odczytanyPin);
+
+                        if(kartaIstnieje) {
+                            sukcesPlatnosci();
+                        } else {
+                            pyp(300, 0.3);
+                            document.getElementById('status-tekst').innerText = "❌ NIEZNANA KARTA";
+                        }
+                    }
+                },
+                (err) => {}
+            ).catch(err => {
+                document.getElementById('reader').innerHTML = "<span style='color:#ef4444; font-size:12px;'>Oczekiwanie na uprawnienia kamery w przeglądarce...</span>";
+            });
+        }
+
+        function wylaczSkaner() {
+            if (skanerObj) {
+                skanerObj.stop().then(() => { skanerObj = null; document.getElementById('reader').innerHTML = ''; }).catch(() => {});
+            }
+        }
+
+        function suksesPlatnosci() {
+            pyp(1300, 0.3);
+            wylaczSkaner();
+            
+            document.getElementById('terminal-box').style.display = 'none';
+            document.getElementById('status-tekst').innerHTML = '✅ KARTA ZAAKCEPTOWANA!<br>Generowanie paragonu...';
+            
+            let nazwaSklepu = localStorage.getItem('sklep_nazwa') || 'SKLEP SUPER SMYK';
+            document.getElementById('paragon-nazwa-sklepu').innerText = nazwaSklepu.toUpperCase();
+            
+            let p_html = '';
+            aktualnyKoszyk.forEach(p => {
+                p_html += `<div class="receipt-row"><span>${p.nazwa} x${p.ilosc}</span><span>${(p.cena*p.ilosc).toFixed(2)}</span></div>`;
+            });
+            document.getElementById('paragon-produkty').innerHTML = p_html;
+            document.getElementById('paragon-suma').innerText = aktualnaSuma.toFixed(2);
+            
+            setTimeout(() => { window.print(); kanal.postMessage({ typ: 'WYCZYSC' }); location.reload(); }, 600);
+        }
+    </script>
+</body>
+</html>

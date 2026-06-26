@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Panel Kasjera POS</title>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; flex-direction: column; height: 95vh; box-sizing: border-box; }
+        h2 { margin: 0 0 20px 0; color: #38bdf8; text-transform: uppercase; letter-spacing: 1px; font-size: 22px; border-bottom: 2px solid #334155; padding-bottom: 10px; text-align: center; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; overflow-y: auto; flex-grow: 1; padding-right: 5px; }
+        .prod-btn { background: #334155; border: 1px solid #475569; color: white; border-radius: 12px; padding: 25px 10px; cursor: pointer; transition: all 0.2s; font-weight: bold; text-align: center; font-size: 16px; }
+        .prod-btn:hover { background: #0284c7; transform: translateY(-2px); }
+        .actions { display: flex; gap: 15px; margin-top: 20px; }
+        .btn { flex: 1; padding: 15px; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; color: white; }
+        .btn-del { background: #ef4444; }
+    </style>
+</head>
+<body>
+
+    <h2>🖥️ PANEL SPRZEDAWCY (KASJER)</h2>
+    <div class="grid" id="kontener-produktow"></div>
+
+    <div class="actions">
+        <button class="btn btn-del" onclick="resetuj()">Kolejny Klient (Reset)</button>
+    </div>
+
+    <script>
+        const kanal = new BroadcastChannel('sklep_kanal');
+        let koszyk = [];
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function bip() {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.frequency.value = 1000; gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.08);
+        }
+
+        function zbudujKase() {
+            let produkty = JSON.parse(localStorage.getItem('sklep_produkty')) || [];
+            let html = '';
+            produkty.forEach(p => {
+                html += `<button class="prod-btn" onclick="dodaj('${p.nazwa}', ${p.cena})">${p.nazwa}<br>${p.cena.toFixed(2)} zł</button>`;
+            });
+            document.getElementById('kontener-produktow').innerHTML = html || '<p style="text-align:center; grid-column: 1/4; color:#6b7280;">Brak produktów. Dodaj je w Panelu Admina!</p>';
+        }
+
+        function dodaj(nazwa, cena) {
+            bip();
+            let produkt = koszyk.find(p => p.nazwa === nazwa);
+            if (produkt) { produkt.ilosc++; } 
+            else { koszyk.push({ nazwa: nazwa, cena: cena, ilosc: 1 }); }
+            wyslijDane();
+        }
+
+        function resetuj() {
+            koszyk = [];
+            wyslijDane();
+        }
+
+        function wyslijDane() {
+            let suma = 0;
+            koszyk.forEach(p => { suma += p.cena * p.ilosc; });
+            kanal.postMessage({ typ: 'KOSZYK', dane: koszyk, razem: suma.toFixed(2) });
+        }
+
+        kanal.onmessage = function(e) {
+            if (e.data.typ === 'WYCZYSC') { koszyk = []; }
+        };
+
+        window.addEventListener('focus', zbudujKase);
+        zbudujKase();
+    </script>
+</body>
+</html>
